@@ -310,9 +310,9 @@ private fun TreatmentForm(dog: Dog, editing: Treatment?, onSaved: (List<Treatmen
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { salva() }, colors = ButtonDefaults.buttonColors(containerColor = HGreen),
                     modifier = Modifier.weight(1f)) { Text(if (editing == null) "Aggiungi" else "Salva modifica") }
-                if (editing != null) TextButton(onClick = { onSaved(tutti) }) { Text("Annulla") }
                 if (editing != null) TextButton(onClick = {
-                    editing = null; months = ""; date = LocalDate.now().toString(); error = null
+                    months = ""; date = LocalDate.now().toString(); error = null
+                    onSaved(tutti)
                 }) { Text("Annulla") }
             }
         }
