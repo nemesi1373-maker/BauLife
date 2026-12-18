@@ -158,7 +158,10 @@ fun BauLifeApp() {
                 root.edit().putStringSet("dog_ids", (root.getStringSet("dog_ids", emptySet()).orEmpty() + id).toSet()).apply()
                 refreshDogs()
             })
-            "home" -> selected?.let { dog -> HomeScreen(dog, { page = "medical" }, { page = "food" }, { page = "dogs" }) }
+            "home" -> selected?.let { dog ->
+                val age = context.getSharedPreferences("dog_${dog.id}", Context.MODE_PRIVATE).getString("age", "").orEmpty()
+                HomeScreen(dog, age, { page = "medical" }, { page = "food" }, { page = "dogs" })
+            }
             "medical" -> selected?.let { HealthScreen(it, { page = "home" }) }
             "food" -> selected?.let { FoodScreen(it, { page = "home" }) }
         }
@@ -203,7 +206,7 @@ fun DogsScreen(dogs: List<Dog>, onSelect: (Dog) -> Unit, onAdd: (String) -> Unit
 }
 
 @Composable
-fun HomeScreen(dog: Dog, onMedical: () -> Unit, onFood: () -> Unit, onDogs: () -> Unit) {
+fun HomeScreen(dog: Dog, age: String, onMedical: () -> Unit, onFood: () -> Unit, onDogs: () -> Unit) {
     Column(Modifier.fillMaxSize().padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -215,6 +218,7 @@ fun HomeScreen(dog: Dog, onMedical: () -> Unit, onFood: () -> Unit, onDogs: () -
         Text("La cura di ${dog.name}, ogni giorno", color = Caramel)
          DogProfileSection(dog)
         Spacer(Modifier.height(16.dp))
+        Button(onClick = onMedical, modifier = Modifier.fillMaxWidth()) { Text("Vedi la salute di ${dog.name}") }
         Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1D2))) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Image(painterResource(R.drawable.baulife_dog), null, Modifier.fillMaxWidth().heightIn(max = 360.dp))

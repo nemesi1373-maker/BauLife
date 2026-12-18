@@ -62,7 +62,11 @@ private val reminders = listOf(
 @Composable
 fun HealthScreen(dog: Dog, onBack: () -> Unit) {
     val prefs = LocalContext.current.getSharedPreferences("dog_${dog.id}", Context.MODE_PRIVATE)
-    var stage by remember { mutableStateOf(LifeStage.valueOf(prefs.getString("life_stage", "ADULTO")!!)) }
+    // la fase di vita segue l'età scritta nel profilo; se non si capisce, resta quella salvata
+    var stage by remember {
+        mutableStateOf(stageFromAge(prefs.getString("age", "").orEmpty())
+            ?: runCatching { LifeStage.valueOf(prefs.getString("life_stage", "ADULTO")!!) }.getOrDefault(LifeStage.ADULTO))
+    }
     // Valori iniziali come da specifica (2 corte, 1 media, 1 lunga = 4 di 5, 12,6 km)
     var walkCounts by remember { mutableStateOf(mapOf(
         "corta" to prefs.getInt("walk_corta", 2), "media" to prefs.getInt("walk_media", 1), "lunga" to prefs.getInt("walk_lunga", 1))) }
