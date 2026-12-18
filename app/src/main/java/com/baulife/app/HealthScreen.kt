@@ -24,11 +24,40 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 private val HGreen = Color(0xFF4F9D69)
 private val HGreenLight = Color(0xFFE5F3E9)
 private val HInk = Color(0xFF55463E)
 private val HCream = Color(0xFFFFF7E8)
+
+enum class TreatmentType(val key: String, val title: String) {
+    VACCINO("vaccino", "Vaccino"),
+    ANTIPARASSITARIO("antiparassitario", "Antiparassitario"),
+    SVERMINAZIONE("sverminazione", "Sverminazione")
+}
+
+data class Treatment(val type: TreatmentType, val date: LocalDate, val months: Int) {
+    val endDate: LocalDate? get() = if (months > 0) date.plusMonths(months.toLong()) else null
+}
+
+private val longDate = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ITALIAN)
+internal fun mesiTesto(m: Int) = when (m) { 1 -> "1 mese"; else -> "$m mesi" }
+
+internal fun loadTreatments(s: String): List<Treatment> = s.split("|").mapNotNull { e ->
+    val p = e.split(";")
+    if (p.size != 3) null else runCatching {
+        Treatment(TreatmentType.values().first { it.key == p[0] }, LocalDate.parse(p[1]), p[2].toInt())
+    }.getOrNull()
+}
+
+internal fun serializeTreatments(list: List<Treatment>) =
+    list.joinToString("|") { "${it.type.key};${it.date};${it.months}" }
 
 enum class LifeStage(val title: String, val range: String) {
     CUCCIOLO("Cucciolo", "0-12 mesi"), ADULTO("Adulto", "1-7 anni"), ANZIANO("Anziano", "oltre 7 anni")
@@ -51,13 +80,6 @@ fun walkTypes(stage: LifeStage): List<WalkType> = when (stage) {
         WalkType("lunga", "Lunga", "> 2 km", "> 35 min", 2.5))
 }
 
-data class HealthReminder(val key: String, val icon: ImageVector, val name: String, val desc: String, val inDays: String, val date: String)
-
-private val reminders = listOf(
-    HealthReminder("vaccini", Icons.Default.Vaccines, "Vaccini", "Richiamo annuale", "Tra 12 giorni", "21 mag"),
-    HealthReminder("antiparassitario", Icons.Default.BugReport, "Antiparassitario", "Trattamento mensile", "Tra 5 giorni", "14 mag"),
-    HealthReminder("sverminazione", Icons.Default.Medication, "Sverminazione", "Trattamento trimestrale", "Tra 24 giorni", "2 giu"))
-
 /** Nuova pagina Salute: contiene SOLO le sezioni A, B, C, E. */
 @Composable
 fun HealthScreen(dog: Dog, onBack: () -> Unit) {
@@ -72,7 +94,8 @@ fun HealthScreen(dog: Dog, onBack: () -> Unit) {
         "corta" to prefs.getInt("walk_corta", 2), "media" to prefs.getInt("walk_media", 1), "lunga" to prefs.getInt("walk_lunga", 1))) }
     var totalKm by remember { mutableStateOf(prefs.getFloat("walk_km", 12.6f)) }
     var selectedWalk by remember { mutableStateOf("media") }
-    var done by remember { mutableStateOf(reminders.filter { prefs.getBoolean("rem_done_${it.key}", false) }.map { it.key }.toSet()) }
+    var treatments by remember { mutableStateOf(loadTreatments(prefs.getString("treatments", "") ?: "")) }
+    var editing by remember { mutableStateOf<Treatment?>(null) }
 
     Column(Modifier.fillMaxSize().background(HCream).padding(16.dp)) {
         Header("Salute · ${dog.name}", onBack)
@@ -155,33 +178,61 @@ fun HealthScreen(dog: Dog, onBack: () -> Unit) {
                     Text("+ Registra passeggiata", fontWeight = FontWeight.Bold)
                 }
             }
-            // E. Promemoria salute
+            item {
+                SectionTitle("Trattamenti","Registra vaccino, antiparassitario e sverminazione: l'app conta la copertura.")
+                TreatmentForm(dog, editing) { treatments = it; editing = null }
+            }
+            // E. Salute: vaccino, antiparassitario, sverminazione, con copertura calcolata
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("Promemoria salute", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = HInk)
-                    TextButton(onClick = { }) { Text("Tutti", color = HGreen) }
+                    Text("${treatments.size} in archivio", fontSize = 12.sp, color = HInk)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    reminders.forEach { r ->
-                        val isDone = r.key in done
-                        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(
-                            containerColor = if (isDone) HGreenLight else Color.White)) {
-                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(if (isDone) Icons.Default.CheckCircle else r.icon, null,
-                                    tint = HGreen, modifier = Modifier.size(32.dp))
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(r.name, fontWeight = FontWeight.Bold, color = HInk)
-                                    Text(r.desc, fontSize = 12.sp, color = HInk)
-                                    Text(if (isDone) "Completato" else "${r.inDays}, ${r.date}", fontSize = 12.sp,
-                                        color = if (isDone) HGreen else Color(0xFFB85F59))
+                Spacer(Modifier.height(6.dp))
+                if (treatments.isEmpty())
+                    Text("Nessun trattamento registrato. Aggiungine uno qui sopra.", fontSize = 13.sp, color = HInk)
+                editing?.let { t ->
+                    Text("Modifica in corso: ${t.type.title} del ${t.date.format(longDate)} — compila la scheda qui sopra.",
+                        fontSize = 12.sp, color = HGreen)
+                }
+                treatments.sortedBy { it.date }.forEach { t ->
+                    val fine = t.endDate
+                    val giorni = if (fine != null) ChronoUnit.DAYS.between(LocalDate.now(), fine) else null
+                    val scaduto = giorni != null && giorni < 0
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(
+                        containerColor = if (scaduto) Color(0xFFFBEAEA) else Color.White)) {
+                        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (t.type.key == "vaccino") Icons.Default.Vaccines
+                                 else if (t.type.key == "antiparassitario") Icons.Default.BugReport
+                                 else Icons.Default.Medication,
+                                null, tint = if (scaduto) Color(0xFFD64545) else HGreen, modifier = Modifier.size(30.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(t.type.title, fontWeight = FontWeight.Bold, color = HInk)
+                                Text("Somministrato il ${t.date.format(longDate)}", fontSize = 12.sp, color = HInk)
+                                Text(if (t.months > 0) "Copertura: ${mesiTesto(t.months)}" else "Nessuna copertura indicata",
+                                    fontSize = 12.sp, color = HInk)
+                                if (fine != null) {
+                                    Text("Copre fino al ${fine.format(longDate)}", fontSize = 12.sp, color = HInk)
+                                    Text(
+                                        when {
+                                            giorni!! < 0 -> "Scaduto da ${-giorni} giorni"
+                                            giorni == 0L -> "Scade oggi"
+                                            else -> "Mancano $giorni giorni"
+                                        },
+                                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                        color = if (scaduto) Color(0xFFD64545) else HGreen)
                                 }
-                                if (!isDone) OutlinedButton(onClick = {
-                                    done = done + r.key; prefs.edit().putBoolean("rem_done_${r.key}", true).apply()
-                                }) { Text("Segna come fatto", fontSize = 11.sp, color = HGreen) }
                             }
+                            TextButton(onClick = { editing = t }) { Text("Modifica", fontSize = 12.sp) }
+                            TextButton(onClick = {
+                                val lista = treatments - t
+                                prefs.edit().putString("treatments", serializeTreatments(lista)).apply()
+                                treatments = lista
+                            }) { Text("Elimina", fontSize = 12.sp, color = Color(0xFFD64545)) }
                         }
                     }
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -207,4 +258,70 @@ fun HealthScreen(dog: Dog, onBack: () -> Unit) {
                 modifier = Modifier.align(Alignment.TopEnd).padding(4.dp).size(18.dp))
         }
     }
+}
+
+
+/** Form per aggiungere un trattamento; con "Modifica" riempie i campi e salva sopra quello scelto. */
+@Composable
+private fun TreatmentForm(dog: Dog, editing: Treatment?, onSaved: (List<Treatment>) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = context.getSharedPreferences("dog_${dog.id}", Context.MODE_PRIVATE)
+    var type by remember(editing) { mutableStateOf(editing?.type ?: TreatmentType.VACCINO) }
+    var date by remember(editing) { mutableStateOf(editing?.date?.toString() ?: LocalDate.now().toString()) }
+    var months by remember(editing) { mutableStateOf(editing?.months?.takeIf { it > 0 }?.toString() ?: "") }
+    var error by remember(editing) { mutableStateOf<String?>(null) }
+    val tutti = loadTreatments(prefs.getString("treatments", "") ?: "")
+
+    fun salva() {
+        val d = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+        val m = if (months.isBlank()) 0 else months.trim().toIntOrNull()
+        when {
+            d == null -> error = "Data non valida: usa il formato AAAA-MM-GG."
+            m == null || m < 0 || m > 120 -> error = "Periodo di copertura non valido (0-120 mesi)."
+            else -> {
+                val nuovo = Treatment(type, d, m)
+                val lista = (tutti.filter { it != editing } + nuovo)
+                prefs.edit().putString("treatments", serializeTreatments(lista)).apply()
+                onSaved(lista)
+                months = ""; date = LocalDate.now().toString(); error = null
+            }
+        }
+    }
+
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(if (editing == null) "Aggiungi un trattamento" else "Modifica trattamento",
+                fontWeight = FontWeight.Bold, color = HInk)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TreatmentType.values().forEach { t ->
+                    FilterChip(selected = t == type, onClick = { type = t },
+                        label = { Text(t.title, fontSize = 11.sp) })
+                }
+            }
+            TreatmentField("Data di somministrazione (AAAA-MM-GG)", date) { date = it }
+            TreatmentField("Periodo di copertura in mesi (0 se non serve)", months) { months = it }
+            val d = runCatching { LocalDate.parse(date.trim()) }.getOrNull()
+            val m = months.trim().toIntOrNull()
+            if (d != null && m != null && m > 0) {
+                val fine = d.plusMonths(m.toLong())
+                Text("L'app conta la copertura: fino al ${fine.format(longDate)}", color = HGreen, fontSize = 12.sp)
+            }
+            error?.let { Text(it, color = Color(0xFFD64545), fontSize = 12.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { salva() }, colors = ButtonDefaults.buttonColors(containerColor = HGreen),
+                    modifier = Modifier.weight(1f)) { Text(if (editing == null) "Aggiungi" else "Salva modifica") }
+                if (editing != null) TextButton(onClick = { onSaved(tutti) }) { Text("Annulla") }
+                if (editing != null) TextButton(onClick = {
+                    editing = null; months = ""; date = LocalDate.now().toString(); error = null
+                }) { Text("Annulla") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TreatmentField(label: String, value: String, onValue: (String) -> Unit) {
+    OutlinedTextField(value, onValue, label = { Text(label, fontSize = 12.sp) }, modifier = Modifier.fillMaxWidth(),
+        singleLine = true, shape = RoundedCornerShape(14.dp),
+        keyboardOptions = KeyboardOptions(keyboardType = if (label.startsWith("Periodo")) KeyboardType.Number else KeyboardType.Text))
 }
