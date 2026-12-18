@@ -159,7 +159,7 @@ fun BauLifeApp() {
                 refreshDogs()
             })
             "home" -> selected?.let { dog -> HomeScreen(dog, { page = "medical" }, { page = "food" }, { page = "dogs" }) }
-            "medical" -> selected?.let { MedicalScreen(it, { page = "home" }) }
+            "medical" -> selected?.let { HealthScreen(it, { page = "home" }) }
             "food" -> selected?.let { FoodScreen(it, { page = "home" }) }
         }
     }
@@ -213,6 +213,7 @@ fun HomeScreen(dog: Dog, onMedical: () -> Unit, onFood: () -> Unit, onDogs: () -
         }
         Text("BauLife", fontSize = 36.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text("La cura di ${dog.name}, ogni giorno", color = Caramel)
+         DogProfileSection(dog)
         Spacer(Modifier.height(16.dp))
         Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1D2))) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -340,7 +341,9 @@ fun FoodScreen(dog: Dog, onBack: () -> Unit) {
                             color = if (remaining <= 1f) Rose else Sage)
                     }
                 }
-            }
+ item { WeightSection(dog) }
+item { AppetiteSection(dog) 
+         }
         }
     }
 }
