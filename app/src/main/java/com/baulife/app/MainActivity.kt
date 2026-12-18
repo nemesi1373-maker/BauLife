@@ -341,9 +341,9 @@ fun FoodScreen(dog: Dog, onBack: () -> Unit) {
                             color = if (remaining <= 1f) Rose else Sage)
                     }
                 }
+            }
             item { WeightSection(dog) }
             item { AppetiteSection(dog) }
-         }
         }
     }
 }
