@@ -218,7 +218,12 @@ fun HomeScreen(dog: Dog, age: String, onMedical: () -> Unit, onFood: () -> Unit,
         Text("La cura di ${dog.name}, ogni giorno", color = Caramel)
          DogProfileSection(dog)
         Spacer(Modifier.height(16.dp))
-        Button(onClick = onMedical, modifier = Modifier.fillMaxWidth()) { Text("Vedi la salute di ${dog.name}") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = onMedical, colors = ButtonDefaults.buttonColors(containerColor = Rose),
+                modifier = Modifier.weight(1f)) { Text("Salute", fontSize = 13.sp) }
+            Button(onClick = onFood, colors = ButtonDefaults.buttonColors(containerColor = Caramel),
+                modifier = Modifier.weight(1f)) { Text("Alimentazione", fontSize = 13.sp) }
+        }
         Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1D2))) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Image(painterResource(R.drawable.baulife_dog), null, Modifier.fillMaxWidth().heightIn(max = 360.dp))
