@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -59,6 +61,20 @@ internal fun loadTreatments(s: String): List<Treatment> = s.split("|").mapNotNul
 internal fun serializeTreatments(list: List<Treatment>) =
     list.joinToString("|") { "${it.type.key};${it.date};${it.months}" }
 
+data class WalkEntry(val date: LocalDate, val type: String, val km: Float)
+
+private val shortWalk = DateTimeFormatter.ofPattern("d MMM", Locale.ITALIAN)
+
+internal fun loadWalks(s: String): List<WalkEntry> = s.split("|").mapNotNull { e ->
+    val p = e.split(";")
+    if (p.size != 3) null else runCatching {
+        WalkEntry(LocalDate.parse(p[0]), p[1], p[2].toFloat())
+    }.getOrNull()
+}
+
+internal fun serializeWalks(list: List<WalkEntry>) =
+    list.joinToString("|") { "${it.date};${it.type};${it.km}" }
+
 enum class LifeStage(val title: String, val range: String) {
     CUCCIOLO("Cucciolo", "0-12 mesi"), ADULTO("Adulto", "1-7 anni"), ANZIANO("Anziano", "oltre 7 anni")
 }
@@ -89,11 +105,19 @@ fun HealthScreen(dog: Dog, onBack: () -> Unit) {
         mutableStateOf(stageFromAge(prefs.getString("age", "").orEmpty())
             ?: runCatching { LifeStage.valueOf(prefs.getString("life_stage", "ADULTO")!!) }.getOrDefault(LifeStage.ADULTO))
     }
-    // Valori iniziali come da specifica (2 corte, 1 media, 1 lunga = 4 di 5, 12,6 km)
-    var walkCounts by remember { mutableStateOf(mapOf(
-        "corta" to prefs.getInt("walk_corta", 2), "media" to prefs.getInt("walk_media", 1), "lunga" to prefs.getInt("walk_lunga", 1))) }
-    var totalKm by remember { mutableStateOf(prefs.getFloat("walk_km", 12.6f)) }
-    var selectedWalk by remember { mutableStateOf("media") }
+    // Le passeggiate sono una lista di voci: tu decidi quando registrarle e puoi cancellarle.
+    var walks by remember { mutableStateOf(loadWalks(prefs.getString("walks", "") ?: "")) }
+    var walkType by remember { mutableStateOf("media") }
+    var walkDate by remember { mutableStateOf(LocalDate.now().toString()) }
+    var walkKm by remember { mutableStateOf("") }
+    var walkError by remember { mutableStateOf<String?>(null) }
+    fun saveWalks(lista: List<WalkEntry>) {
+        walks = lista.sortedBy { it.date }
+        prefs.edit().putString("walks", serializeWalks(walks)).apply()
+    }
+    val walkTotalKm = walks.sumOf { it.km.toDouble() }
+    val walkCounts = mapOf("corta" to walks.count { it.type == "corta" },
+        "media" to walks.count { it.type == "media" }, "lunga" to walks.count { it.type == "lunga" })
     var treatments by remember { mutableStateOf(loadTreatments(prefs.getString("treatments", "") ?: "")) }
     var editing by remember { mutableStateOf<Treatment?>(null) }
 
@@ -148,34 +172,78 @@ fun HealthScreen(dog: Dog, onBack: () -> Unit) {
             }
             // C. Passeggiate
             item {
-                SectionTitle("Passeggiate", "Obiettivo settimanale: 5 passeggiate")
+                SectionTitle("Passeggiate", "Scegli il tipo, la data e la distanza percorsa")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     walkTypes(stage).forEach { w ->
-                        SelectCard(w.key == selectedWalk, Modifier.weight(1f), onClick = { selectedWalk = w.key }) {
+                        SelectCard(w.key == walkType, Modifier.weight(1f), onClick = { walkType = w.key }) {
                             Text(w.title, fontWeight = FontWeight.Bold, color = HInk)
                             Text(w.distance, fontSize = 12.sp, color = HInk)
                             Text(w.time, fontSize = 12.sp, color = HInk)
                             val n = walkCounts[w.key] ?: 0
-                            if (stage == LifeStage.ADULTO || n > 0)
-                                Text(if (n == 1) "1 fatta" else "$n fatte", fontSize = 12.sp, color = HGreen, fontWeight = FontWeight.Bold)
+                            if (n > 0) Text(if (n == 1) "1 fatta" else "$n fatte",
+                                fontSize = 12.sp, color = HGreen, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(walkDate, { walkDate = it; walkError = null },
+                        label = { Text("Data (AAAA-MM-GG)", fontSize = 11.sp) }, singleLine = true,
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1.3f))
+                    OutlinedTextField(walkKm, { walkKm = it; walkError = null },
+                        label = { Text("km", fontSize = 11.sp) }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                walkError?.let { Text(it, color = Color(0xFFD64545), fontSize = 12.sp) }
+                Button(onClick = {
+                    val d = runCatching { LocalDate.parse(walkDate.trim()) }.getOrNull()
+                    val standard = walkTypes(stage).firstOrNull { it.key == walkType }
+                    val km = walkKm.replace(',', '.').toFloatOrNull() ?: standard?.km?.toFloat()
+                    when {
+                        d == null -> walkError = "Data non valida: usa il formato AAAA-MM-GG."
+                        km == null || km <= 0f -> walkError = "Inserisci i km percorsi."
+                        else -> {
+                            saveWalks(walks + WalkEntry(d, walkType, km))
+                            walkKm = ""; walkError = null
+                        }
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = HGreen), modifier = Modifier.fillMaxWidth()) {
+                    Text("Registra passeggiata del ${runCatching { LocalDate.parse(walkDate.trim()) }.getOrNull()?.format(shortWalk) ?: walkDate}",
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
                 Spacer(Modifier.height(12.dp))
-                val total = walkCounts.values.sum()
+                Text("Obiettivo settimanale: 5 passeggiate", fontSize = 13.sp, color = HInk)
+                Spacer(Modifier.height(6.dp))
+                val total = walks.size
                 LinearProgressIndicator(progress = { (total / 5f).coerceAtMost(1f) },
                     modifier = Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(50)),
                     color = HGreen, trackColor = HGreenLight)
-                Text("$total di 5 completate, ${String.format("%.1f", totalKm).replace('.', ',')} km totali",
+                Text("$total di 5 completate, ${String.format("%.1f", walkTotalKm).replace('.', ',')} km totali",
                     fontSize = 13.sp, color = HInk, modifier = Modifier.padding(top = 6.dp))
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = {
-                    val w = walkTypes(stage).first { it.key == selectedWalk }
-                    walkCounts = walkCounts + (w.key to (walkCounts[w.key] ?: 0) + 1)
-                    totalKm += w.km.toFloat()
-                    prefs.edit().putInt("walk_${w.key}", walkCounts[w.key]!!).putFloat("walk_km", totalKm).apply()
-                }, colors = ButtonDefaults.buttonColors(containerColor = HGreen), modifier = Modifier.fillMaxWidth()) {
-                    Text("+ Registra passeggiata", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(10.dp))
+                if (walks.isEmpty()) Text("Nessuna passeggiata registrata.", fontSize = 13.sp, color = HInk)
+                else {
+                    Text("Passeggiate registrate", fontWeight = FontWeight.Bold, color = HInk)
+                    Spacer(Modifier.height(6.dp))
+                    walks.sortedByDescending { it.date }.forEach { w ->
+                        val tipo = walkTypes(stage).firstOrNull { it.key == w.type }
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(if (w.type == "lunga") Icons.Default.DirectionsWalk
+                                 else Icons.Default.Pets, null, tint = HGreen, modifier = Modifier.size(24.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(tipo?.title ?: w.type, fontWeight = FontWeight.Bold, color = HInk)
+                                Text("${w.date.format(longDate)} · ${String.format("%.1f", w.km).replace('.', ',')} km",
+                                    fontSize = 12.sp, color = HInk)
+                            }
+                            TextButton(onClick = { saveWalks(walks - w) }) {
+                                Text("Elimina", fontSize = 12.sp, color = Color(0xFFD64545))
+                            }
+                        }
+                        HorizontalDivider()
+                    }
                 }
             }
             item {
